@@ -77,6 +77,21 @@ and launch, then prints the settings to enter on the TV.
 .\scripts\install.ps1 -TvIp 192.168.1.50 -DryRun
 ```
 
+No Tizen Studio on this PC yet? Add `-InstallTizenStudio` and the script downloads
+the official CLI variant and starts its installer for you:
+
+```powershell
+.\scripts\install.ps1 -TvIp 192.168.1.50 -InstallTizenStudio
+```
+
+Finish that installer with **Package Manager → TV Extensions-5.5** (that is what
+provides the `tv-5.5` target the app is built for). If the SDK already lives
+somewhere unusual, point at it instead:
+
+```powershell
+.\scripts\install.ps1 -TvIp 192.168.1.50 -TizenStudioPath "D:\tizen-studio"
+```
+
 Useful parameters:
 
 | parameter | default | meaning |
@@ -94,11 +109,10 @@ Useful parameters:
 | `-SkipPrereqInstall` | off | never call winget |
 | `-DryRun` | off | print steps only |
 
-## Fresh PC — what is automated, what you install once
+## What is automated, what you install once
 
-Running `install.ps1` on another Windows machine works, with one caveat: **Tizen
-Studio is not something the script can assume**. Everything else is downloaded or
-generated.
+Running `install.ps1` on a Windows machine works, with one caveat: Tizen Studio is
+not something the script can assume. Everything else is downloaded or generated.
 
 | piece | handled by the installer |
 |---|---|
