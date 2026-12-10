@@ -1,0 +1,220 @@
+# IPTVnator TV — AVPlay playback + subtitle support
+
+A patch set and deployment guide for the **IPTVnator TV** (Samsung Tizen) app that adds:
+
+- **Native playback engine (AVPlay) for movies and series** — the TV demuxes the file itself, so embedded subtitle streams, audio tracks and MKV containers work the way they do in Smart STB.
+- **A working subtitle system** on a platform that draws nothing by itself: track list, language memory, text scaling, and an app-drawn overlay fallback.
+- **A subtitle converter backend** (ffprobe/ffmpeg → WebVTT) for streams whose text tracks the TV cannot render.
+- Plus the fixes needed to make that engine usable: progress/history, resume positions, live category ordering, and the handshake between the app and the companion backend.
+
+Everything here was built and tested against:
+
+| | |
+|---|---|
+| TV | Samsung `UE75TU7075UXXC`, Tizen 5.5 (`tv-samsung` profile) |
+| App | `IPTVnatorT.TV` 0.1.25, packaged from [4gray/iptvnator](https://github.com/4gray/iptvnator) |
+| Backend | the repo's `apps/web-backend`, self-hosted on Windows, `http://<PC-LAN-IP>:3333` |
+| Source | Stalker/MAC portal (`mag.*`) + Xtream, VOD mostly MKV with 15–26 embedded subtitle tracks |
+
+---
+
+## Contents
+
+```
+README.md                     this file — overview, install, verification
+CHANGES.md                    every change, in the order it was made, with the reason
+docs/
+  tv-app.md                   building, signing and installing the Tizen package
+  backend.md                  running the companion backend (Windows service style)
+  avplay-notes.md             the Samsung AVPlay knowledge this patch relies on
+  troubleshooting.md          symptoms → causes we actually hit
+patch/
+  iptvnator-avplay-subtitles.patch   git patch against 4gray/iptvnator (master, Dec 2026)
+  files/                      the same changes as standalone files (reference)
+backend/
+  run-backend.cmd             launcher: env vars + restart loop (Windows)
+  env.example                 every variable the backend accepts
+scripts/
+  apply-patch.ps1             apply the patch to a fresh clone
+  build-and-install-tv.ps1    package the app, sign it, install it over sdb
+  restore-previous-app.cmd    reinstall the wgt you saved before patching
+```
+
+---
+
+# 1. What the two parts do
+
+```
+┌──────────────────────────────┐        ┌───────────────────────────────────────┐
+│  Samsung TV (Tizen web app)  │        │  Your PC / NAS: IPTVnator web-backend  │
+│                              │        │   http://<LAN-IP>:3333                │
+│  UI (preact)                 │  HTTP  │                                       │
+│  ├─ catalog / EPG ───────────┼───────►│ /stalker  MAG cookie + UA + token     │
+│  ├─ phone pairing ───────────┼───────►│ /xtream, /parse, /parse-xml           │
+│  ├─ subtitle extraction ─────┼───────►│ /subtitles (ffprobe/ffmpeg → WebVTT)  │
+│  └─ /tv/connection ──────────┼───────►│ /tv/*  pairing + setup page           │
+│                              │        └───────────────────────────────────────┘
+│  AVPlay (native engine)      │
+│  └─ plays the movie directly from the provider (no relay, no transcode)      │
+└──────────────────────────────┘
+```
+
+- **Video never passes through the backend.** AVPlay opens the provider URL directly.
+- The backend exists because a browser cannot send a MAG `Cookie`/`User-Agent` with the portal requests, and because Tizen cannot read subtitles out of an MKV.
+- All user state (sources, favourites, history, resume positions, subtitle preferences) lives **on the TV** in IndexedDB — nothing is stored on the PC.
+
+---
+
+# 2. Backend — install
+
+The backend is the stock `apps/web-backend` from the IPTVnator repo, plus one router (`/subtitles`). No database is required: server storage stays disabled.
+
+## 2.1 Prerequisites
+
+| need | why |
+|---|---|
+| Node.js 22.23+ or 24.22+ | the repo's `engines` field; newer versions work but print a warning |
+| pnpm (corepack) | `corepack enable` |
+| ffmpeg + ffprobe 6+ | only for the subtitle converter route |
+| LAN reachability | the TV must reach the PC on TCP 3333 |
+
+## 2.2 Build
+
+```powershell
+git clone https://github.com/4gray/iptvnator.git C:\iptvnator
+cd C:\iptvnator
+corepack enable
+pnpm install --frozen-lockfile --ignore-scripts   # native electron deps are not needed
+# apply this bundle's patch (see scripts/apply-patch.ps1)
+git apply .\patch\iptvnator-avplay-subtitles.patch
+pnpm nx build web-backend
+```
+
+Output: `dist/apps/web-backend/main.cjs` (plus the `tv-setup` assets it serves for phone pairing).
+
+## 2.3 Run
+
+Use `backend/run-backend.cmd` (edit the paths), or start it directly:
+
+```powershell
+cd C:\iptvnator
+$env:PORT='3333'
+$env:CLIENT_URL='http://<LAN-IP>:3333'
+$env:BACKEND_URL='/api'
+$env:IPTVNATOR_PROXY_ALLOW_PRIVATE_NETWORKS='1'
+$env:IPTVNATOR_FFMPEG='C:\ffmpeg\bin\ffmpeg.exe'
+$env:IPTVNATOR_FFPROBE='C:\ffmpeg\bin\ffprobe.exe'
+node dist\apps\web-backend\main.cjs
+```
+
+Autostart: put a shortcut/copy of `run-backend.cmd` in
+
+```
+%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\
+```
+
+The launcher loops, so it restarts itself if it ever exits.
+
+## 2.4 Environment variables
+
+| variable | default | meaning |
+|---|---|---|
+| `PORT` | `3000` | listen port (this guide uses 3333) |
+| `CLIENT_URL` | — | allowed browser origin, used for CORS |
+| `BACKEND_URL` | `/api` | prefix advertised in `/config.js` for the web client |
+| `IPTVNATOR_PROXY_ALLOW_PRIVATE_NETWORKS` | off | allow proxying to LAN addresses (needed when the portal is on your own network) |
+| `IPTVNATOR_STORAGE` | off | `server` enables playlist/server storage (not needed for TV pairing or Stalker) |
+| `IPTVNATOR_ACCESS_TOKEN` | — | require a bearer token on non-public routes (only valid together with `IPTVNATOR_STORAGE=server`) |
+| `IPTVNATOR_FFMPEG`, `IPTVNATOR_FFPROBE` | `ffmpeg`, `ffprobe` from `PATH` | binaries used by `/subtitles` |
+| `IPTVNATOR_MAX_DOCUMENT_MB` | `64` | largest accepted playlist document |
+
+## 2.5 Verify
+
+```powershell
+Invoke-RestMethod http://<LAN-IP>:3333/health
+# {"status":"ok","service":"iptvnator-web-backend"}
+
+Invoke-RestMethod http://<LAN-IP>:3333/tv/connection
+# {"service":"iptvnator","protocol":1,"pairing":true,"auth":"none"}
+
+# subtitle converter, against any http(s) video file with text subtitles:
+Invoke-RestMethod "http://<LAN-IP>:3333/subtitles?url=http%3A%2F%2Fhost%2Ffile.mkv"
+```
+
+If the TV cannot connect: Windows Defender Firewall must allow inbound TCP 3333 for the profile of that network (Private/Domain). On this installation the Private and Public profiles were disabled entirely, which is why no rule was needed.
+
+---
+
+# 3. TV app — install
+
+Full detail in `docs/tv-app.md`; the short version:
+
+```powershell
+# Tizen Studio CLI on PATH:  C:\tizen-studio\tools and \tools\ide\bin
+# one security profile with a Tizen *public distributor* certificate:
+tizen security-profiles add -n PublicDev -a author.p12 -p tizen1234 `
+    -d "C:\tizen-studio\tools\tizen-core\certificates\distributor\tizen_public_signer.p12" `
+    -dp tizenpkcs12passfordsigner -A
+
+cd C:\iptvnator
+$env:TIZEN_SIGNING_PROFILE='PublicDev'
+pnpm nx run tv:package-tizen            # → dist/tv-tizen-package/IPTVnatorT.TV_0.1.25.wgt
+
+sdb connect <TV-IP>:26101
+tizen install -s <TV-IP>:26101 -n IPTVnatorT.TV_0.1.25.wgt -- dist/tv-tizen-package
+tizen run   -s <TV-IP>:26101 -p IPTVnatorT.TV
+```
+
+> **Certificate note.** A Samsung *VD/partner* certificate produced `install failed[118, -12] … Invalid format of certificate in signature`. Signing with the **Tizen public distributor** that ships inside Tizen Studio installs fine on retail sets in developer mode. Keep that profile active; the Certificate Manager silently switching profiles is the usual cause of a regression here.
+
+App-side configuration:
+
+1. **Settings → Backend URL** = `http://<LAN-IP>:3333` (no `/api`, no trailing slash).
+2. **Add source** → Stalker portal (URL + MAC), or use **“Add from your phone”** and fill the form on your phone: `http://<LAN-IP>:3333/tv/setup#<session>` is generated for you.
+3. **Settings → Playback → Preferred subtitle language** — pick your language once; every film then preselects it.
+
+---
+
+# 4. Verified behaviour
+
+| feature | where | state |
+|---|---|---|
+| Live TV | HTML5 `<video>` | unchanged |
+| Movies / series | **AVPlay** (native) | plays MKV/TS, including files the HTML5 pipeline refused |
+| Subtitle track list | TV `getTotalTrackInfo()` | labels like `Swedish`, `English`, `Forced (German)` |
+| Subtitle rendering | AVPlay `setSilentSubtitle(false)` + `setSelectTrack` | drawn by the TV |
+| Subtitle rendering fallback | app overlay from extracted WebVTT / `onsubtitlechange` cues | works when the firmware draws nothing |
+| Subtitle picker | list panel, remote friendly | replaces the old “cycle with every press” |
+| Preferred language | persisted, matched per title | `SW`/`SE`/`SWE`/`sv` all match “Swedish” |
+| Text scale | `A−` / `A+`, 0.6×–2.2× | applied to drawn text, remembered |
+| History / Continue watching / resume | saved every 5 s from the engine clock | survives leaving the player |
+| Live categories | SE block first, then NO/DK/FI, then provider order | `All channels` stays pinned |
+
+---
+
+# 5. Known limits (honest list)
+
+- **Bitmap subtitles (PGS/DVD/DVB)** cannot be turned into text. The converter reports them as empty (`204`), and AVPlay’s own rendering of them is firmware dependent. For those titles the only options are an external subtitle file or nothing.
+- **Native subtitle size is not controllable** — AVPlay has no styling API (`setSubtitlePosition` is a *timing* offset, not a layout one). Use `Render: Overlay` if you need scaling.
+- **`getVideoSize()`** returns nothing on some firmwares (logged as `video=unknown`); harmless.
+- Provider portals rate-limit hard (HTTP 503 / empty bodies). Aggressive testing — many handshakes, parallel extractions — will lock the IP out for a while. The app itself now issues one probe per playback and extracts only the track you pick.
+- The **phone pairing session is in-memory** (5 minute TTL); restarting the backend drops pending sessions.
+
+---
+
+# 6. Repository layout for GitHub
+
+This folder is meant to be published as-is:
+
+```powershell
+cd iptvnator-tv-avplay
+git init
+git add .
+git commit -m "IPTVnator TV: AVPlay playback engine, subtitle system, companion backend"
+git remote add origin https://github.com/<you>/iptvnator-tv-avplay.git
+git push -u origin main
+```
+
+Nothing in here contains credentials, MAC addresses, portal URLs or tokens — keep it that way in commits and issues (the upstream issue template asks for exactly that).
+
+Upstream context: the missing TV subtitle support is tracked as [4gray/iptvnator#2242](https://github.com/4gray/iptvnator/issues/2242).

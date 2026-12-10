@@ -1,0 +1,15 @@
+﻿# build output
+dist/
+node_modules/
+*.wgt
+
+# logs and local state
+backend.log
+backend.log.err
+*.log
+
+# editor / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
