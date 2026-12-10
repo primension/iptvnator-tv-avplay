@@ -195,6 +195,21 @@ If the TV cannot connect: Windows Defender Firewall must allow inbound TCP 3333 
 
 # 3. TV app — install
 
+## 3.0 Developer mode on the TV (prerequisite)
+
+1. **Home → Apps**, then press **`1 2 3 4 5`** on the remote.
+2. Set **Developer mode = On**.
+3. Enter **your computer's IP address** (the PC that will push the package and run
+   the backend).
+4. **Restart the TV** — dev mode is only active after the reboot.
+
+Check it from the PC:
+
+```powershell
+Invoke-RestMethod http://<TV-IP>:8001/api/v2/     # device.developerMode should be 1
+sdb connect <TV-IP>:26101                         # <TV-IP>:26101   device   <model>
+```
+
 Full detail in `docs/tv-app.md`; the short version:
 
 ```powershell

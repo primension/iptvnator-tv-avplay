@@ -3,6 +3,52 @@
 Target: Samsung Tizen TV in developer mode, app id `IPTVnatorT.TV`, package
 `IPTVnatorT`, Tizen `tv-samsung` profile (5.5 works).
 
+## 0. Enable developer mode on the TV (do this first)
+
+Nothing in this guide works until the TV accepts a sideloaded package from your PC.
+
+1. Turn the TV on and press **Home**.
+2. Open the **Apps** app (the app store tile).
+3. On the remote, type **`1 2 3 4 5`** — the *Developer mode* dialog appears
+   (no visible input field: just press the five digits in order).
+4. Set **Developer mode** to **On**.
+5. Enter **your computer's IP address** (the machine that will push the package),
+   e.g. `192.168.1.10`. It must be the same PC that runs `tizen`/`sdb` and the
+   companion backend.
+6. Press **OK**, then **restart the TV** (hold the power button until it reboots, or
+   power-cycle it). Developer mode is only active after the restart.
+
+Verify from the PC:
+
+```powershell
+Invoke-RestMethod http://<TV-IP>:8001/api/v2/
+# device.modelName  : UE75TU7075UXXC
+# device.developerMode : 1          ← 1 means dev mode is on
+# device.duid       : uuid:…        ← useful for Samsung partner certificates
+```
+
+Then confirm the debug bridge is reachable:
+
+```powershell
+sdb connect <TV-IP>:26101
+sdb devices
+# <TV-IP>:26101   device   <model>
+```
+
+Notes:
+
+- The TV and the PC must be on the same network; a guest/VLAN-isolated Wi-Fi will
+  not do.
+- If `sdb connect` times out, developer mode is off, the IP in the dialog is wrong,
+  or the TV was not restarted after enabling it.
+- Retail firmware usually reports `intershell_support:disabled`, so `sdb shell` and
+  `sdb dlog` stay silent even in developer mode. The in-app
+  **Settings → Diagnostics → Activity log** is the log you get.
+- After a firmware update the TV may reset developer mode — repeat steps 3–6 and
+  re-add the PC IP.
+- Once you are done testing you can switch developer mode off again; the installed
+  app keeps working.
+
 ## 1. Toolchain
 
 ```powershell

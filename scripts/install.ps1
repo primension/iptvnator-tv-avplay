@@ -113,6 +113,18 @@ function Get-LanAddress {
     return $null
 }
 
+function Write-DevModeHelp {
+    Write-Host ""
+    Write-Host "    Enable developer mode on the TV first:" -ForegroundColor Yellow
+    Write-Host "      1. Home -> Apps, then press 1 2 3 4 5 on the remote"
+    Write-Host "      2. Developer mode = On"
+    Write-Host "      3. enter this PC's IP address"
+    Write-Host "      4. restart the TV (dev mode only becomes active after the reboot)"
+    Write-Host "      check from the PC:  Invoke-RestMethod http://<TV-IP>:8001/api/v2/   (developerMode = 1)"
+    Write-Host "      and:                sdb connect <TV-IP>:26101"
+    Write-Host ""
+}
+
 function Install-WingetPackage([string]$id) {
     if (-not (Test-Command winget)) { Write-Fail "winget missing, cannot install $id automatically"; return }
     Write-Host "    installing $id via winget"
@@ -363,9 +375,27 @@ if ($Mode -ne 'backend') {
             Copy-Item $wgt.FullName (Join-Path $backup 'IPTVnatorT.TV_0.1.25.working.wgt') -Force
             Write-Ok "rollback copy: $backup"
 
-            sdb connect "${TvIp}:26101" | Out-Host
+            try {
+                $tvApi = Invoke-RestMethod "http://${TvIp}:8001/api/v2/" -TimeoutSec 8
+                if ("$($tvApi.device.developerMode)" -ne '1') { Write-Note 'TV reports developer mode = 0' ; Write-DevModeHelp }
+                else { Write-Ok "TV $($tvApi.device.modelName) reachable, developer mode on" }
+            } catch {
+                Write-Note "could not read http://${TvIp}:8001/api/v2/ - is the IP right?"
+                Write-DevModeHelp
+            }
+
+            $connect = (sdb connect "${TvIp}:26101" 2>&1) -join ' '
+            Write-Host "    sdb: $connect"
+            if ($connect -notmatch 'connected') {
+                Write-DevModeHelp
+                throw 'sdb could not connect to the TV'
+            }
+
             tizen install -s "${TvIp}:26101" -n $wgt.Name -- $wgt.DirectoryName | Out-Host
-            if ($LASTEXITCODE -ne 0) { throw 'install failed (certificate profile or TV offline)' }
+            if ($LASTEXITCODE -ne 0) {
+                Write-DevModeHelp
+                throw 'install failed (certificate profile, developer mode or TV offline)'
+            }
             Write-Ok 'installed'
 
             tizen run -s "${TvIp}:26101" -p IPTVnatorT.TV | Out-Host

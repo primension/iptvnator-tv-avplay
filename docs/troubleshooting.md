@@ -7,6 +7,7 @@
 | `install failed[118, -12] … Invalid format of certificate in signature.:<-2>` | Samsung VD/partner certificate | sign with the Tizen **public distributor** profile (`docs/tv-app.md` §2) |
 | packaging fails with `AssertionError … assert.deepEqual` on privileges | `apps/tv/tizen-package.mjs` asserts the exact privilege list | add `http://tizen.org/privilege/avplay` there |
 | packaging fails with `expected to not match /\bglobalThis\b|Object.fromEntries|.flatMap|…/` | the bundle guard rejects newer syntax for old engines | avoid `globalThis` (use `window`), `flatMap`, `Object.fromEntries`, `replaceAll`, `Promise.allSettled` |
+| `sdb connect <TV-IP>:26101` times out | developer mode off, wrong PC IP in the dialog, or the TV was not restarted | Home → Apps → `1 2 3 4 5` → Developer mode On → enter the PC IP → restart the TV (`docs/tv-app.md` §0) |
 | `sdb shell` prints nothing | retail firmware has `intershell_support:disabled` | use the in-app Diagnostics log; DUID comes from `http://<TV-IP>:8001/api/v2/` |
 
 ## Video
