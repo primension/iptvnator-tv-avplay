@@ -107,6 +107,77 @@ Useful parameters:
 The installer picks the distributor from the known Tizen Studio locations and
 verifies the profile with `tizen security-profiles list` before building.
 
+---
+
+# 0.1 First run — connect the backend, then add sources
+
+The installer prepares the machinery; the TV app still starts empty. Two things
+are configured by hand, once: the backend address, and at least one source.
+
+## A. Add the backend URL in the TV app
+
+1. Open **IPTVnator TV** → **Settings** (left rail) → **Home server & diagnostics**.
+2. **Backend URL** field: `http://<PC-IP>:3333` — the PC's LAN address, no `/api`,
+   no trailing slash.
+3. Leave **Backend token** empty (this backend runs without
+   `IPTVNATOR_ACCESS_TOKEN`).
+4. Save / connect. The panel reports the home server as connected; behind it the app
+   called:
+
+   ```
+   GET http://<PC-IP>:3333/tv/connection
+   → {"service":"iptvnator","protocol":1,"pairing":true,"auth":"none"}
+   ```
+
+5. Sanity check from any device on the network:
+   `http://<PC-IP>:3333/health` → `{"status":"ok","service":"iptvnator-web-backend"}`.
+
+Why it is needed: a Stalker/MAC portal requires a MAG cookie and User-Agent, which a
+TV web app cannot send — the TV routes its catalog requests through this URL. Xtream
+and M3U also work through it; Live and VOD video are still pulled directly from the
+provider, never relayed by the PC.
+
+If the TV cannot connect: the launcher must be running (`run-backend.cmd`, it also
+starts with Windows), the TV must be on the same network, and inbound TCP 3333 must
+be allowed for that network profile.
+
+## B. Add a source from your phone (no remote typing)
+
+1. On the TV: **Sources → Add source → Set up from phone** (the same button sits in
+   the top-right corner of the app).
+2. The TV shows a **QR code** and a URL of this shape:
+
+   ```
+   http://<PC-IP>:3333/tv/setup#<session>.<token>
+   ```
+
+3. Scan the QR with the phone camera, or type the URL into the phone browser. The
+   phone must be on the **same Wi-Fi** as the TV and the PC.
+4. Fill in the form for the source type:
+
+   | type | fields |
+   |---|---|
+   | **Stalker / MAC portal** | name, portal URL (`http://host:port/c/`), MAC address |
+   | **Xtream Codes** | name, host URL, username, password |
+   | **M3U playlist** | name, playlist URL |
+
+5. Submit. The TV picks it up within a second or two and shows the new source; open
+   it to browse Live / Movies / Series.
+6. The code is single-use and lives for **5 minutes**. For another source, close the
+   panel and create a new code (reusing an old link answers
+   409 This link has already been used.).
+
+Notes:
+
+- The QR/URL contains the **backend address**, so the Backend URL must be the PC's
+  LAN IP. If the code contains `127.0.0.1` or `localhost`, the phone cannot open it —
+  fix step A first.
+- Pairing sessions live in the backend's memory: restarting the backend cancels a
+  code that is still open.
+- Nothing is stored on the PC. The source, its history and your subtitle preferences
+  stay on the TV (IndexedDB); the backend only relays portal requests and converts
+  subtitles on demand.
+
 # 1. What the two parts do
 
 ```
