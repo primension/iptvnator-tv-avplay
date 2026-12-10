@@ -114,3 +114,13 @@ Copy-Item dist\tv-tizen-package\IPTVnatorT.TV_0.1.25.wgt `
 `scripts/restore-previous-app.cmd` reinstalls that file in one double-click.
 Source rollback: `git checkout -- libs/tv apps/tv` in the clone (the full change
 set is also stored as a patch in `patch/`).
+
+### Do the certificates have to be unique?
+
+- **Distributor:** no. Use the Tizen public distributor bundled with Tizen Studio —
+  it is shared by every developer and the TV accepts it. Partner/VD certificates
+  fail with `[118, -12]`.
+- **Author:** not for sideloading either, but it is a private key with your name on
+  it. Generate your own (the installer does) instead of publishing one.
+
+`scripts/install.ps1` automates both and prints the resulting profile.

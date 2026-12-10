@@ -35,12 +35,60 @@ backend/
   run-backend.cmd             launcher: env vars + restart loop (Windows)
   env.example                 every variable the backend accepts
 scripts/
+  install.ps1                 one-command install (prereqs, patch, backend, certificates, TV app)
   apply-patch.ps1             apply the patch to a fresh clone
   build-and-install-tv.ps1    package the app, sign it, install it over sdb
   restore-previous-app.cmd    reinstall the wgt you saved before patching
 ```
 
 ---
+
+# 0. One-command install (Windows)
+
+`scripts/install.ps1` performs the whole chain: prerequisites, source, patch,
+backend build + autostart + firewall, Tizen signing profile, app package, install
+and launch, then prints the settings to enter on the TV.
+
+```powershell
+# everything (backend + TV app); the TV must be in developer mode
+.\scripts\install.ps1 -TvIp 192.168.1.50
+
+# only the companion backend, no TV involved
+.\scripts\install.ps1 -Mode backend
+
+# check what it would do, change nothing
+.\scripts\install.ps1 -TvIp 192.168.1.50 -DryRun
+```
+
+Useful parameters:
+
+| parameter | default | meaning |
+|---|---|---|
+| `-Mode` | `all` | `all`, `backend`, `tv` |
+| `-TvIp` | — | TV LAN IP (required for `all`/`tv`) |
+| `-RepoPath` | `C:\iptvnator` | clone target / existing checkout |
+| `-BackendPort` | `3333` | backend port |
+| `-BackendHost` | auto-detected LAN IP | address advertised to the TV |
+| `-ProfileName` | `PublicDev` | Tizen security profile name |
+| `-AuthorPfx` / `-AuthorPassword` | — | reuse an existing author certificate instead of generating one |
+| `-SkipPrereqInstall` | off | never call winget |
+| `-DryRun` | off | print steps only |
+
+## About the certificates (the question everyone asks)
+
+- **Distributor certificate** — must be the **Tizen public distributor** that ships
+  with Tizen Studio. It is *not* unique: every developer uses the same one, and the
+  TV trusts it. A Samsung VD/partner certificate produces
+  `install failed[118, -12] … Invalid format of certificate in signature`.
+- **Author certificate** — does **not** need to be unique for a TV to accept a
+  sideloaded package; the distributor is what gets verified. It identifies the
+  signer, so it is still *your* key: publishing a `.p12` plus its password would let
+  anyone sign packages as you. That is why the installer **generates a local author
+  key** (kept in `%USERPROFILE%\tizencert-public`) and only reuses an existing one
+  when you pass `-AuthorPfx`.
+
+The installer picks the distributor from the known Tizen Studio locations and
+verifies the profile with `tizen security-profiles list` before building.
 
 # 1. What the two parts do
 
