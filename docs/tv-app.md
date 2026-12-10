@@ -51,6 +51,20 @@ Notes:
 
 ## 1. Toolchain
 
+Nothing here is bundled with this repository — Tizen Studio provides `tizen`, `sdb`
+and the distributor certificate, and it is installed once per machine:
+
+```powershell
+# CLI-only variant (~295 MB) from download.tizen.org
+#   https://download.tizen.org/sdk/Installer/tizen-studio_6.1/web-cli_Tizen_Studio_6.1_windows-64.exe
+# then: Package Manager -> TV Extensions-5.5
+```
+
+`scripts/install.ps1 -InstallTizenStudio` downloads and starts that installer for
+you; `-TizenStudioPath <dir>` points at an existing installation.
+
+
+
 ```powershell
 # Tizen Studio CLI (Studio alone is not enough; the CLI is what signs/pushes)
 #   C:\tizen-studio\tools\tizen.bat

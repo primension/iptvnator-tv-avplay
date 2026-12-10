@@ -88,8 +88,64 @@ Useful parameters:
 | `-BackendHost` | auto-detected LAN IP | address advertised to the TV |
 | `-ProfileName` | `PublicDev` | Tizen security profile name |
 | `-AuthorPfx` / `-AuthorPassword` | — | reuse an existing author certificate instead of generating one |
+| `-TizenStudioPath` | auto-detected | Tizen Studio root when it is not in a default location |
+| `-InstallTizenStudio` | off | download and start the Tizen Studio CLI installer if the SDK is missing |
+| `-DistributorPfx` / `-DistributorPassword` | SDK default | use your own distributor certificate |
 | `-SkipPrereqInstall` | off | never call winget |
 | `-DryRun` | off | print steps only |
+
+## Fresh PC — what is automated, what you install once
+
+Running `install.ps1` on another Windows machine works, with one caveat: **Tizen
+Studio is not something the script can assume**. Everything else is downloaded or
+generated.
+
+| piece | handled by the installer |
+|---|---|
+| git, Node, pnpm/corepack, ffmpeg | installed with winget when missing |
+| IPTVnator source + patch | cloned and patched |
+| backend build, launcher, autostart, firewall | created |
+| author certificate (`.p12`) | **generated** locally in `%USERPROFILE%\tizencert-public` |
+| signing profile | registered as `PublicDev` |
+| TV package + install | built, signed, pushed over sdb |
+| **Tizen Studio** (`tizen`, `sdb`, distributor `.p12`) | **installed once by you** — or started for you with `-InstallTizenStudio` |
+| **TV extension** in Tizen Studio (`TV Extensions-5.5`) | one click in Package Manager, once |
+
+Tizen Studio is the Tizen/Samsung SDK: a ~300 MB download from `download.tizen.org`
+with its own licence and an interactive installer, so it stays a manual step by
+default. Two ways to satisfy it:
+
+```powershell
+# let the installer download the CLI-only variant (web-cli 6.1, ~295 MB) and start it
+.\scripts\install.ps1 -TvIp 192.168.1.50 -InstallTizenStudio
+
+# or install it yourself, then point the script at it
+.\scripts\install.ps1 -TvIp 192.168.1.50 -TizenStudioPath "D:\tizen-studio"
+```
+
+In both cases finish with **Package Manager → TV Extensions-5.5**, otherwise the
+`tv-5.5` project template the app is built for is missing. The script detects the
+SDK in `C:\tizen-studio`, `D:\tizen-studio`, `%LOCALAPPDATA%\Tizen`,
+`%USERPROFILE%\tizen-studio` or anywhere on `PATH` (`-TizenStudioPath` overrides).
+
+### Is the distributor `.p12` bundled?
+
+No, and it should not be: `tizen_public_signer.p12` (plus its CA, and the partner
+variant) is part of the Tizen Studio SDK, covered by its licence, and it changes
+between SDK releases. The installer **locates** it inside the SDK:
+
+```
+<SDK>\tools\tizen-core\certificates\distributor\tizen_public_signer.p12              (password: tizenpkcs12passfordsigner)
+<SDK>\tools\certificate-generator\certificates\distributor\public_signer.p12         (password: tizen)
+<SDK>\tools\certificate-generator\certificates\distributor\sdk-public\tizen-distributor-signer.p12
+```
+
+and if none exists it stops with that list. If you own a different distributor
+certificate (for example a Samsung partner signer), pass it instead:
+
+```powershell
+.\scripts\install.ps1 -TvIp 192.168.1.50 -DistributorPfx C:\certs\my-distributor.p12 -DistributorPassword <pw>
+```
 
 ## About the certificates (the question everyone asks)
 

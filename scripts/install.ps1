@@ -59,6 +59,11 @@ param(
     [string]$AuthorPfx,
     [string]$AuthorPassword,
 
+    [string]$TizenStudioPath,
+    [switch]$InstallTizenStudio,
+    [string]$DistributorPfx,
+    [string]$DistributorPassword,
+
     [string]$ProfileName = 'PublicDev',
     [string]$AuthorName = 'iptvnator',
     [string]$AuthorPass = 'tizen1234',
@@ -111,6 +116,58 @@ function Get-LanAddress {
         if ($address) { return $address.IPAddress }
     } catch { }
     return $null
+}
+
+function Resolve-TizenStudio {
+    param([string]$Hint)
+
+    $candidates = @()
+    if ($Hint) { $candidates += $Hint }
+    if ($env:TIZEN_STUDIO) { $candidates += $env:TIZEN_STUDIO }
+    $tizenCommand = Get-Command tizen -ErrorAction SilentlyContinue
+    if ($tizenCommand) {
+        # …\tizen-studio\tools\ide\bin\tizen.bat -> root is three levels up
+        $candidates += (Resolve-Path (Join-Path (Split-Path $tizenCommand.Source) '..\..\..') -ErrorAction SilentlyContinue).Path
+    }
+    $candidates += @(
+        'C:\tizen-studio',
+        'D:\tizen-studio',
+        (Join-Path $env:LOCALAPPDATA 'Tizen'),
+        (Join-Path $env:USERPROFILE 'tizen-studio')
+    )
+    foreach ($candidate in $candidates) {
+        if ($candidate -and (Test-Path (Join-Path $candidate 'tools\ide\bin\tizen.bat'))) { return $candidate }
+    }
+    return $null
+}
+
+function Install-TizenStudioCli {
+    # web-cli variant: the command line tools only, which is all this installer needs
+    $url = 'https://download.tizen.org/sdk/Installer/tizen-studio_6.1/web-cli_Tizen_Studio_6.1_windows-64.exe'
+    $target = Join-Path $env:TEMP 'web-cli_Tizen_Studio_windows-64.exe'
+    Write-Host "    downloading Tizen Studio CLI (~295 MB) from download.tizen.org"
+    Invoke-WebRequest $url -OutFile $target -TimeoutSec 1800
+    Write-Host "    launching the Tizen Studio installer (interactive: accept the licence and pick C:\tizen-studio)"
+    Start-Process -FilePath $target -Wait
+    Write-Host "    afterwards install the TV extension in Tizen Studio:"
+    Write-Host "      Package Manager -> install 'TV Extensions-5.5' (or the version matching the TV)"
+}
+
+function Find-Distributor {
+    param([string]$Root, [string]$Explicit, [string]$ExplicitPassword)
+
+    if ($Explicit) {
+        if (-not (Test-Path $Explicit)) { return $null }
+        return @{ Path = $Explicit; Pass = $(if ($ExplicitPassword) { $ExplicitPassword } else { 'tizen' }) }
+    }
+
+    $candidates = @(
+        @{ Path = (Join-Path $Root 'tools\tizen-core\certificates\distributor\tizen_public_signer.p12'); Pass = 'tizenpkcs12passfordsigner' },
+        @{ Path = (Join-Path $Root 'tools\certificate-generator\certificates\distributor\public_signer.p12'); Pass = 'tizen' },
+        @{ Path = (Join-Path $Root 'tools\certificate-generator\certificates\distributor\sdk-public\tizen-distributor-signer.p12'); Pass = 'tizen' },
+        @{ Path = (Join-Path $Root 'tools\certificate-generator\certificates\distributor\tizen-distributor-signer.p12'); Pass = 'tizen' }
+    )
+    return ($candidates | Where-Object { Test-Path $_.Path } | Select-Object -First 1)
 }
 
 function Write-DevModeHelp {
@@ -168,9 +225,29 @@ if (-not (Test-Command ffmpeg) -and -not $SkipPrereqInstall) {
 }
 if (Test-Command ffmpeg) { Write-Ok "ffmpeg found: $((Get-Command ffmpeg).Source)" } else { Write-Note 'ffmpeg not found - subtitle extraction route will answer 502' }
 
+$TizenRoot = $null
 if ($Mode -ne 'backend') {
-    if (Test-Command tizen) { Write-Ok "tizen CLI: $((Get-Command tizen).Source)" } else { Write-Fail 'Tizen Studio CLI (tizen) not found - install Tizen Studio with the TV extensions' }
-    if (Test-Command sdb) { Write-Ok "sdb: $((Get-Command sdb).Source)" } else { Write-Fail 'sdb not found (C:\tizen-studio\tools\sdb.exe)' }
+    $TizenRoot = Resolve-TizenStudio -Hint $TizenStudioPath
+    if (-not $TizenRoot -and $InstallTizenStudio -and -not $DryRun) {
+        Write-Note 'Tizen Studio not found, installing the CLI variant'
+        Install-TizenStudioCli
+        $TizenRoot = Resolve-TizenStudio -Hint $TizenStudioPath
+    }
+    if (-not $TizenRoot) { $TizenRoot = Resolve-TizenStudio -Hint $TizenStudioPath }
+
+    if ($TizenRoot) {
+        Add-ToPath (Join-Path $TizenRoot 'tools')
+        Add-ToPath (Join-Path $TizenRoot 'tools\ide\bin')
+        Write-Ok "Tizen Studio: $TizenRoot"
+    } else {
+        Write-Fail 'Tizen Studio not found. Install it once (web-cli variant is enough):'
+        Write-Host '        https://download.tizen.org/sdk/Installer/tizen-studio_6.1/web-cli_Tizen_Studio_6.1_windows-64.exe'
+        Write-Host '      then add the TV extension (Package Manager: "TV Extensions-5.5") and re-run'
+        Write-Host '      or pass -InstallTizenStudio to let this script download and start the installer.'
+    }
+
+    if (Test-Command tizen) { Write-Ok "tizen CLI: $((Get-Command tizen).Source)" } else { Write-Fail 'tizen CLI still not on PATH' }
+    if (Test-Command sdb) { Write-Ok "sdb: $((Get-Command sdb).Source)" } else { Write-Fail 'sdb not found (expected inside Tizen Studio: tools\sdb.exe)' }
 }
 
 if (-not $BackendHost) { $BackendHost = Get-LanAddress }
@@ -329,14 +406,13 @@ if ($Mode -ne 'backend') {
         }
 
         # the distributor the TV actually trusts: the one bundled with Tizen Studio
-        $distributorCandidates = @(
-            @{ Path = 'C:\tizen-studio\tools\tizen-core\certificates\distributor\tizen_public_signer.p12'; Pass = 'tizenpkcs12passfordsigner' },
-            @{ Path = 'C:\tizen-studio\tools\certificate-generator\certificates\distributor\public_signer.p12'; Pass = 'tizen' },
-            @{ Path = 'C:\tizen-studio\tools\certificate-generator\certificates\distributor\sdk-public\tizen-distributor-signer.p12'; Pass = 'tizen' }
-        )
-        $distributor = $distributorCandidates | Where-Object { Test-Path $_.Path } | Select-Object -First 1
+        $distributor = Find-Distributor -Root $TizenRoot -Explicit $DistributorPfx -ExplicitPassword $DistributorPassword
         if (-not $distributor) {
-            Write-Fail 'Tizen public distributor not found - install Tizen Studio with the TV extensions'
+            Write-Fail 'Tizen public distributor (.p12) not found inside Tizen Studio.'
+            Write-Host '      It ships with Tizen Studio - this bundle does not redistribute it:'
+            Write-Host '        tools\tizen-core\certificates\distributor\tizen_public_signer.p12'
+            Write-Host '      Install/repair Tizen Studio, or pass your own with:'
+            Write-Host '        -DistributorPfx <file.p12> -DistributorPassword <password>'
         } else {
             Write-Ok "distributor: $($distributor.Path)"
             $existing = (tizen security-profiles list 2>&1) -join "`n"
