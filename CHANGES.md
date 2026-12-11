@@ -1,5 +1,13 @@
 # Changes
 
+> **Shipped configuration:** `IPTVnator v26` = upstream **0.26.0** +
+> `patch/iptvnator-v26-port.patch`. It uses AVPlay for **movies and series only**;
+> live channels stay on the HTML5 element.
+>
+> Section 7 below describes an earlier variant (0.1.25) where live also ran on
+> AVPlay — including the 7.7 preview/fullscreen migration. That variant is archived
+> under `patch/legacy/` and is **not** part of the shipped build.
+
 Everything below was developed and tested on a Samsung Tizen 5.5 TV against a
 Stalker/MAC portal, with the companion backend running on Windows.
 Ordered the way it happened, because later items exist because of earlier ones.

@@ -2,7 +2,7 @@
 
 A patch set and deployment guide for the **IPTVnator TV** (Samsung Tizen) app that adds:
 
-- **Native playback engine (AVPlay) for live channels, movies and series** — the TV demuxes the stream itself, so embedded subtitle streams, audio tracks and MKV containers work the way they do in Smart STB.
+- **Native playback engine (AVPlay) for movies and series** — the TV demuxes the file itself, so embedded subtitle streams, audio tracks and MKV containers work the way they do in Smart STB. Live channels keep the HTML5 player.
 - **A working subtitle system** on a platform that draws nothing by itself: track list, language memory, text scaling, and an app-drawn overlay fallback.
 - **A subtitle converter backend** (ffprobe/ffmpeg → WebVTT) for streams whose text tracks the TV cannot render.
 - Plus the fixes needed to make that engine usable: progress/history, resume positions, live category ordering, and the handshake between the app and the companion backend.
@@ -12,7 +12,7 @@ Everything here was built and tested against:
 | | |
 |---|---|
 | TV | Samsung `UE75TU7075UXXC`, Tizen 5.5 (`tv-samsung` profile) |
-| App | `IPTVnatorT.TV` 0.1.25, packaged from [4gray/iptvnator](https://github.com/4gray/iptvnator) |
+| App | `IPTVnator v26` — app id `IPTVnator6.TV`, built from [4gray/iptvnator](https://github.com/4gray/iptvnator) tag **v0.26.0** |
 | Backend | the repo's `apps/web-backend`, self-hosted on Windows, `http://<PC-LAN-IP>:3333` |
 | Source | Stalker/MAC portal (`mag.*`) + Xtream, VOD mostly MKV with 15–26 embedded subtitle tracks |
 
@@ -30,8 +30,9 @@ docs/
   troubleshooting.md          symptoms → causes we actually hit
   v26-port.md                 same features ported to upstream 0.26.0 as a second app (“IPTVnator v26”)
 patch/
-  iptvnator-avplay-subtitles.patch   git patch against 4gray/iptvnator (master, Dec 2026)
-  files/                      the same changes as standalone files (reference)
+  iptvnator-v26-port.patch            git patch against 4gray/iptvnator v0.26.0 — the shipped build
+  legacy/                             the earlier 0.1.25 patch (live also on AVPlay), archived
+  files/                      the new modules as standalone files (reference)
 backend/
   run-backend.cmd             launcher: env vars + restart loop (Windows)
   env.example                 every variable the backend accepts
@@ -365,11 +366,11 @@ tizen security-profiles add -n PublicDev -a author.p12 -p tizen1234 `
 
 cd C:\iptvnator
 $env:TIZEN_SIGNING_PROFILE='PublicDev'
-pnpm nx run tv:package-tizen            # → dist/tv-tizen-package/IPTVnatorT.TV_0.1.25.wgt
+pnpm nx run tv:package-tizen            # → dist/tv-tizen-package/IPTVnator6.TV_0.1.25.wgt
 
 sdb connect <TV-IP>:26101
-tizen install -s <TV-IP>:26101 -n IPTVnatorT.TV_0.1.25.wgt -- dist/tv-tizen-package
-tizen run   -s <TV-IP>:26101 -p IPTVnatorT.TV
+tizen install -s <TV-IP>:26101 -n IPTVnator6.TV_0.1.25.wgt -- dist/tv-tizen-package
+tizen run   -s <TV-IP>:26101 -p IPTVnator6.TV
 ```
 
 > **Certificate note.** A Samsung *VD/partner* certificate produced `install failed[118, -12] … Invalid format of certificate in signature`. Signing with the **Tizen public distributor** that ships inside Tizen Studio installs fine on retail sets in developer mode. Keep that profile active; the Certificate Manager silently switching profiles is the usual cause of a regression here.
@@ -384,11 +385,12 @@ App-side configuration:
 
 # 4. Verified behaviour
 
+Measured on the shipped `IPTVnator v26` build (`IPTVnator6.TV`, upstream 0.26.0 + `patch/iptvnator-v26-port.patch`).
+
 | feature | where | state |
 |---|---|---|
-| Live TV (fullscreen) | **AVPlay** (native) | same engine as movies; channel list and guide stay on top of the native plane |
-| Live TV (channel-browser preview) | HTML5 `<video>`, migrated to AVPlay when you go fullscreen | the native plane is drawn below the page, so a small window over the browser needs the element |
-| Movies / series | **AVPlay** (native) | plays MKV/TS, including files the HTML5 pipeline refused |
+| Live TV | HTML5 `<video>` (unchanged from upstream) | fullscreen and the channel-browser preview both use the element; the native engine is not used for channels |
+| Movies & series | **AVPlay** (native) | engine takes over in fullscreen; page goes transparent so the native plane shows; plays MKV/TS that the HTML5 pipeline refused |
 | Subtitle track list | TV `getTotalTrackInfo()` | labels like `Swedish`, `English`, `Forced (German)` |
 | Subtitle rendering | AVPlay `setSilentSubtitle(false)` + `setSelectTrack` | drawn by the TV |
 | Subtitle rendering fallback | app overlay from extracted WebVTT / `onsubtitlechange` cues | works when the firmware draws nothing |

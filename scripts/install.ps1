@@ -262,7 +262,7 @@ if ($Mode -ne 'backend') {
 
     if (-not (Test-Path (Join-Path $RepoPath '.git'))) {
         Invoke-Step "clone into $RepoPath" {
-            git clone --depth 1 https://github.com/4gray/iptvnator.git $RepoPath | Out-Host
+            git clone --depth 1 --branch v0.26.0 https://github.com/4gray/iptvnator.git $RepoPath | Out-Host
             if ($LASTEXITCODE -ne 0) { throw 'git clone failed' }
         }
     } else {
@@ -270,11 +270,11 @@ if ($Mode -ne 'backend') {
     }
 
     if (Test-Path (Join-Path $RepoPath '.git')) {
-        $patch = Join-Path $BundlePath 'patch\iptvnator-avplay-subtitles.patch'
+        $patch = Join-Path $BundlePath 'patch\iptvnator-v26-port.patch'
         Push-Location $RepoPath
         try {
             $already = (git diff --name-only) -join ' '
-            if ($already -match 'avplay-engine') {
+            if ($already -match 'avplay-engine' -or $already -match 'IPTVnator6') {
                 Write-Ok 'patch already applied'
             } elseif (Test-Path $patch) {
                 Invoke-Step 'apply the AVPlay patch' {
@@ -441,14 +441,14 @@ if ($Mode -ne 'backend') {
             pnpm nx run tv:package-tizen | Out-Host
             if ($LASTEXITCODE -ne 0) { throw 'package-tizen failed' }
 
-            $wgt = Get-ChildItem 'dist\tv-tizen-package\IPTVnatorT.TV_*.wgt' |
+            $wgt = Get-ChildItem 'dist\tv-tizen-package\IPTVnator6.TV_*.wgt' |
                 Sort-Object LastWriteTime -Descending | Select-Object -First 1
             if (-not $wgt) { throw 'no wgt produced' }
             Write-Ok "package: $($wgt.Name) ($([math]::Round($wgt.Length / 1KB)) KB)"
 
             $backup = Join-Path $env:USERPROFILE 'IPTVnator-backup'
             New-Item -ItemType Directory -Force -Path $backup | Out-Null
-            Copy-Item $wgt.FullName (Join-Path $backup 'IPTVnatorT.TV_0.1.25.working.wgt') -Force
+            Copy-Item $wgt.FullName (Join-Path $backup 'IPTVnator6.TV_0.1.25.working.wgt') -Force
             Write-Ok "rollback copy: $backup"
 
             try {
@@ -474,7 +474,7 @@ if ($Mode -ne 'backend') {
             }
             Write-Ok 'installed'
 
-            tizen run -s "${TvIp}:26101" -p IPTVnatorT.TV | Out-Host
+            tizen run -s "${TvIp}:26101" -p IPTVnator6.TV | Out-Host
             Write-Ok 'launched'
         }
         catch {
@@ -512,6 +512,7 @@ Write-Host '------------------------------------------------------------------' 
 Write-Host ""
 Write-Host 'Backend control:' -ForegroundColor Cyan
 Write-Host "  start : $RepoPath\run-backend.cmd"
+Write-Host "  app   : IPTVnator v26  (app id IPTVnator6.TV)"
 Write-Host "  log   : $RepoPath\backend.log"
 Write-Host "  stop  : Stop-Process -Id (Get-NetTCPConnection -LocalPort $BackendPort -State Listen).OwningProcess"
 

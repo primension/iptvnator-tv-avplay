@@ -41,8 +41,9 @@ Tizen enforces two rules the packager checks, and both drive the naming:
 <name>IPTVnator v26</name>
 ```
 
-Nothing collides with the patched build (`IPTVnatorT.TV` / `IPTVnatorT`), so both
-install side by side and keep their own data.
+The id is deliberately outside the upstream one (`IPTVnatorT.TV`), so this build can
+be installed next to a stock package, or alone — it never replaces another app's
+data.
 
 ## Apply it
 
@@ -67,6 +68,7 @@ directly. Settings → Home server → Backend URL: `http://<PC-IP>:3333`.
 
 ## Verified on the TV
 
-- both apps installed and launching (`IPTVnatorT.TV`, `IPTVnator6.TV`),
+- installed and launching as `IPTVnator6.TV` (the earlier `IPTVnatorT.TV` build has
+  been removed from the TV),
 - `pnpm nx run tv:typecheck` and `pnpm nx test tv` pass on the ported tree,
 - packaged config carries `internet`, `avplay`, `tv.inputdevice` and the v26 name.

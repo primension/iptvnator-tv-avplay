@@ -103,9 +103,9 @@ The same engine plays live streams; three things need care:
 - **Overlays.** AVPlay is below the page; the channel list / programme guide panels
   must stay visible while the rest of the page goes transparent.
 - **Small windows.** Because the plane is below the page, a picture-in-picture
-  style preview inside a normal screen cannot be shown by AVPlay. Keep such a
-  preview on the HTML5 element and switch to AVPlay when the view goes fullscreen
-  (this patch does that in `NativePlayer.reparent`).
+  style preview inside a normal screen cannot be shown by AVPlay. In this build that
+  is solved by keeping **live channels** on the HTML5 element entirely; the engine is
+  only used for movies and series, which always play fullscreen.
 
 ## What AVPlay does *not* give you
 

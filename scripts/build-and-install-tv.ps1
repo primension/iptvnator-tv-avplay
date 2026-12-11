@@ -24,8 +24,8 @@ try {
     $existing = Get-ChildItem 'dist\tv-tizen-package\*.wgt' -ErrorAction SilentlyContinue
     if ($existing) {
         New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null
-        Copy-Item $existing[0].FullName (Join-Path $BackupDir 'IPTVnatorT.TV_0.1.25.working.wgt') -Force
-        Write-Host "backup: $BackupDir\IPTVnatorT.TV_0.1.25.working.wgt"
+        Copy-Item $existing[0].FullName (Join-Path $BackupDir 'IPTVnator6.TV_0.1.25.working.wgt') -Force
+        Write-Host "backup: $BackupDir\IPTVnator6.TV_0.1.25.working.wgt"
     }
 
     $env:TIZEN_SIGNING_PROFILE = $Profile
@@ -33,7 +33,7 @@ try {
     pnpm nx run tv:package-tizen
     if ($LASTEXITCODE -ne 0) { throw "packaging failed" }
 
-    $wgt = Get-ChildItem 'dist\tv-tizen-package\IPTVnatorT.TV_*.wgt' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    $wgt = Get-ChildItem 'dist\tv-tizen-package\IPTVnator6.TV_*.wgt' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if (-not $wgt) { throw "no wgt produced" }
     Write-Host "package: $($wgt.Name) ($([math]::Round($wgt.Length/1KB)) KB)"
 
@@ -45,7 +45,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "install failed (certificate profile? TV offline?)" }
 
     Write-Host "launching..."
-    tizen run -s "${TvIp}:26101" -p IPTVnatorT.TV | Out-Host
+    tizen run -s "${TvIp}:26101" -p IPTVnator6.TV | Out-Host
 }
 finally {
     Pop-Location

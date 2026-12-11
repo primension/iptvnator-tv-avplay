@@ -1,7 +1,9 @@
 # TV app — build, sign, install
 
-Target: Samsung Tizen TV in developer mode, app id `IPTVnatorT.TV`, package
-`IPTVnatorT`, Tizen `tv-samsung` profile (5.5 works).
+Target: Samsung Tizen TV in developer mode, shipped as **IPTVnator v26** — app id
+`IPTVnator6.TV`, package `IPTVnator6`, Tizen `tv-samsung` profile (5.5 works).
+The package name must be **exactly 10 alphanumerics** and the app id must be
+`<package>.<app>`; the packager enforces both.
 
 ## 0. Enable developer mode on the TV (do this first)
 
@@ -119,7 +121,7 @@ cd C:\iptvnator
 pnpm install --frozen-lockfile --ignore-scripts
 $env:TIZEN_SIGNING_PROFILE = 'PublicDev'
 pnpm nx run tv:package-tizen
-# → dist/tv-tizen-package/IPTVnatorT.TV_0.1.25.wgt
+# → dist/tv-tizen-package/IPTVnator6.TV_0.1.25.wgt
 ```
 
 `tv:package-tizen` builds with vite, runs the bundle verification
@@ -141,11 +143,11 @@ plus `config.xml` with the three privileges `internet`, `avplay`,
 ```powershell
 # TV must be in developer mode with this PC as developer IP
 sdb connect <TV-IP>:26101
-tizen install -s <TV-IP>:26101 -n IPTVnatorT.TV_0.1.25.wgt -- dist/tv-tizen-package
-tizen run   -s <TV-IP>:26101 -p IPTVnatorT.TV
+tizen install -s <TV-IP>:26101 -n IPTVnator6.TV_0.1.25.wgt -- dist/tv-tizen-package
+tizen run   -s <TV-IP>:26101 -p IPTVnator6.TV
 ```
 
-`tizen uninstall -s <TV-IP>:26101 -p IPTVnatorT.TV` removes it again.
+`tizen uninstall -s <TV-IP>:26101 -p IPTVnator6.TV` removes it again.
 
 Retail firmware often disables the shell (`intershell_support:disabled`), so
 `sdb shell` and `sdb dlog` return nothing — the in-app **Settings → Diagnostics →
@@ -167,8 +169,8 @@ Activity log** is the log you actually get.
 Keep the previous `.wgt` before installing a new build:
 
 ```powershell
-Copy-Item dist\tv-tizen-package\IPTVnatorT.TV_0.1.25.wgt `
-          "$env:USERPROFILE\IPTVnator-backup\IPTVnatorT.TV_0.1.25.working.wgt"
+Copy-Item dist\tv-tizen-package\IPTVnator6.TV_0.1.25.wgt `
+          "$env:USERPROFILE\IPTVnator-backup\IPTVnator6.TV_0.1.25.working.wgt"
 ```
 
 `scripts/restore-previous-app.cmd` reinstalls that file in one double-click.
