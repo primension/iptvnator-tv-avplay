@@ -106,7 +106,21 @@ export class AvPlayEngine {
         } catch {
             /* the engine is between states */
         }
+        // Several features still listen to the element (screensaver, live
+        // overlay timers): feed them one tick per second from the engine clock.
+        this.emit('timeupdate');
         this.publish();
+    }
+
+    /** A media event on the element, so element-based listeners stay accurate. */
+    private emit(name: string) {
+        const element = this.element;
+        if (!element) return;
+        try {
+            element.dispatchEvent(new Event(name));
+        } catch {
+            /* the element is gone */
+        }
     }
 
     /** Track list, refreshed after prepare and after each seek. */
@@ -236,6 +250,7 @@ export class AvPlayEngine {
     setDisplayRect(element: HTMLElement | null) {
         const api = this.api;
         if (!api || !element) return;
+        this.element = element as HTMLVideoElement;
         try {
             const rect = element.getBoundingClientRect();
             const px = (value: number) => Math.max(0, Math.round(value));
@@ -281,6 +296,7 @@ export class AvPlayEngine {
                 onstreamcompleted: () => {
                     this.clock.ended = true;
                     this.clock.paused = true;
+                    this.emit('ended');
                     this.publish();
                     this.handlers.onEnded?.();
                 },
@@ -365,6 +381,7 @@ export class AvPlayEngine {
         clearInterval(this.ticker);
         this.ticker = setInterval(() => this.read(), 1000);
         this.clock.paused = false;
+        this.emit('playing');
         this.read();
         this.handlers.onPlaying?.();
     }
@@ -412,6 +429,7 @@ export class AvPlayEngine {
 
     /** Text the TV reports for the active subtitle moment. */
     private ticker?: ReturnType<typeof setInterval>;
+    private element: HTMLVideoElement | null = null;
     private cue = '';
     private cueUntil = 0;
     private cueLogged = false;
@@ -482,5 +500,6 @@ export class AvPlayEngine {
         } catch {
             /* ignore */
         }
+        this.emit('emptied');
     }
 }

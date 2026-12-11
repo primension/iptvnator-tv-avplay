@@ -89,6 +89,20 @@ Error names worth recognising:
 | `PLAYER_ERROR_CONNECTION_FAILED` | provider refused the URL (rate limiting looks exactly like this) |
 | `PLAYER_ERROR_NOT_SUPPORTED_FILE` | container/codec the set cannot decode |
 
+## Using it for live channels
+
+The same engine plays live streams; three things need care:
+
+- **No element events.** With no media in the `<video>` element, everything that
+  listened to `playing`/`timeupdate` goes quiet. Emit those events yourself from the
+  engine clock (`dispatchEvent(new Event('timeupdate'))` once a second) and let the
+  app's "is playing" checks read the engine state instead of `video.paused`.
+- **Screensaver.** `AppCommon.setScreenSaver` expects the app to say when playback
+  runs; with the native engine the element is idle, so pass a real playback predicate
+  or the TV dims during a channel.
+- **Overlays.** AVPlay is below the page; the channel list / programme guide panels
+  must stay visible while the rest of the page goes transparent.
+
 ## What AVPlay does *not* give you
 
 - subtitle styling or size (only the timing offset above),

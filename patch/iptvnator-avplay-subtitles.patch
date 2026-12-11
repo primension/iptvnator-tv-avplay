@@ -1,5 +1,5 @@
 diff --git a/apps/tv/src/theme.css b/apps/tv/src/theme.css
-index e819ee7..ce94ed0 100644
+index e819ee7..9d49ff6 100644
 --- a/apps/tv/src/theme.css
 +++ b/apps/tv/src/theme.css
 @@ -1508,3 +1508,108 @@ main.live-page {
@@ -63,7 +63,7 @@ index e819ee7..ce94ed0 100644
 +    background: transparent;
 +}
 +
-+html.avplay-active .tv-app > *:not(.native-player) {
++html.avplay-active .tv-app > *:not(.native-player):not(.live-overlay) {
 +    visibility: hidden;
 +}
 +
@@ -476,10 +476,10 @@ index a9116a5..74d7702 100644
          storage: options.storage ?? null,
 diff --git a/libs/tv/data-access/src/avplay-engine.ts b/libs/tv/data-access/src/avplay-engine.ts
 new file mode 100644
-index 0000000..f5d0ad3
+index 0000000..6db2b3c
 --- /dev/null
 +++ b/libs/tv/data-access/src/avplay-engine.ts
-@@ -0,0 +1,486 @@
+@@ -0,0 +1,505 @@
 +/**
 + * Tizen AVPlay engine for movies and series.
 + *
@@ -588,7 +588,21 @@ index 0000000..f5d0ad3
 +        } catch {
 +            /* the engine is between states */
 +        }
++        // Several features still listen to the element (screensaver, live
++        // overlay timers): feed them one tick per second from the engine clock.
++        this.emit('timeupdate');
 +        this.publish();
++    }
++
++    /** A media event on the element, so element-based listeners stay accurate. */
++    private emit(name: string) {
++        const element = this.element;
++        if (!element) return;
++        try {
++            element.dispatchEvent(new Event(name));
++        } catch {
++            /* the element is gone */
++        }
 +    }
 +
 +    /** Track list, refreshed after prepare and after each seek. */
@@ -718,6 +732,7 @@ index 0000000..f5d0ad3
 +    setDisplayRect(element: HTMLElement | null) {
 +        const api = this.api;
 +        if (!api || !element) return;
++        this.element = element as HTMLVideoElement;
 +        try {
 +            const rect = element.getBoundingClientRect();
 +            const px = (value: number) => Math.max(0, Math.round(value));
@@ -763,6 +778,7 @@ index 0000000..f5d0ad3
 +                onstreamcompleted: () => {
 +                    this.clock.ended = true;
 +                    this.clock.paused = true;
++                    this.emit('ended');
 +                    this.publish();
 +                    this.handlers.onEnded?.();
 +                },
@@ -847,6 +863,7 @@ index 0000000..f5d0ad3
 +        clearInterval(this.ticker);
 +        this.ticker = setInterval(() => this.read(), 1000);
 +        this.clock.paused = false;
++        this.emit('playing');
 +        this.read();
 +        this.handlers.onPlaying?.();
 +    }
@@ -894,6 +911,7 @@ index 0000000..f5d0ad3
 +
 +    /** Text the TV reports for the active subtitle moment. */
 +    private ticker?: ReturnType<typeof setInterval>;
++    private element: HTMLVideoElement | null = null;
 +    private cue = '';
 +    private cueUntil = 0;
 +    private cueLogged = false;
@@ -964,10 +982,11 @@ index 0000000..f5d0ad3
 +        } catch {
 +            /* ignore */
 +        }
++        this.emit('emptied');
 +    }
 +}
 diff --git a/libs/tv/data-access/src/player.ts b/libs/tv/data-access/src/player.ts
-index abf0b4c..0835a06 100644
+index abf0b4c..b55ac34 100644
 --- a/libs/tv/data-access/src/player.ts
 +++ b/libs/tv/data-access/src/player.ts
 @@ -1,5 +1,6 @@
@@ -977,12 +996,19 @@ index abf0b4c..0835a06 100644
  
  /** The stream's file type from its path, never the address itself. */
  function mediaType(url: string) {
-@@ -41,6 +42,18 @@ export class NativePlayer {
+@@ -41,6 +42,25 @@ export class NativePlayer {
      };
      private restoreTimer?: ReturnType<typeof setInterval>;
      private generation = 0;
 +    private engine = new AvPlayEngine();
 +    private engineTimer?: ReturnType<typeof setInterval>;
++
++    /** Whether anything is playing right now, on either engine. */
++    get isPlayingNow(): boolean {
++        if (this.engine.active)
++            return !this.engine.clock.paused && !this.engine.clock.ended;
++        return !this.video.paused && !this.video.ended && !this.video.error;
++    }
 +
 +    /** The native engine while a movie or episode runs on AVPlay. */
 +    get avplay() {
@@ -996,13 +1022,13 @@ index abf0b4c..0835a06 100644
      private handlers: Record<string, () => void>;
      constructor(
          readonly video: HTMLVideoElement,
-@@ -146,6 +159,55 @@ export class NativePlayer {
+@@ -146,6 +166,58 @@ export class NativePlayer {
          if (item.kind !== 'live' && Number.isFinite(resume) && resume > 0)
              this.startRestore(resume);
          this.confirmed = false;
 +        // Movies and series go through the TV's native player: it demuxes the
 +        // container itself, so embedded subtitle tracks work (AVPlay).
-+        if (item.kind !== 'live' && avplayAvailable()) {
++        if (avplayAvailable()) {
 +            this.engine.setHandlers({
 +                onTime: () => this.changed(),
 +                onPlaying: () => {
@@ -1021,10 +1047,13 @@ index abf0b4c..0835a06 100644
 +                    this.failure('Playback failed: ' + message),
 +            });
 +            try {
++                // Live channels never resume: they start at the live edge.
 +                await this.engine.open(
 +                    playback.url,
 +                    this.video,
-+                    Number.isFinite(resume) && resume > 0 ? resume : 0
++                    item.kind !== 'live' && Number.isFinite(resume) && resume > 0
++                        ? resume
++                        : 0
 +                );
 +                this.cancelRestore();
 +                tvLog().info('player', this.engine.describe());
@@ -1052,7 +1081,7 @@ index abf0b4c..0835a06 100644
          this.setSource(playback.url);
          this.video.load();
          try {
-@@ -184,16 +246,68 @@ export class NativePlayer {
+@@ -184,16 +256,68 @@ export class NativePlayer {
          });
          this.video.appendChild(source);
      }
@@ -1074,7 +1103,7 @@ index abf0b4c..0835a06 100644
 +     */
 +    private saveEngineProgress() {
 +        const item = this.item;
-+        if (!item || !this.engine.active) return;
++        if (!item || !this.engine.active || item.kind === 'live') return;
 +        const seconds = this.engine.clock.time;
 +        const duration = this.engine.clock.duration;
 +        const progress: Progress = {
@@ -1127,7 +1156,7 @@ index abf0b4c..0835a06 100644
          const progress: Progress = {
              item,
              seconds,
-@@ -202,6 +316,15 @@ export class NativePlayer {
+@@ -202,6 +326,15 @@ export class NativePlayer {
              revision: this.revision,
              ...(this.completed ? { watched: true } : {}),
          };
@@ -1143,7 +1172,7 @@ index abf0b4c..0835a06 100644
          this.save(progress).catch(() =>
              this.saveFailure(
                  'Viewing progress could not be saved. Free TV storage and retry.',
-@@ -211,7 +334,15 @@ export class NativePlayer {
+@@ -211,7 +344,15 @@ export class NativePlayer {
          );
      }
      stop() {
@@ -1160,7 +1189,7 @@ index abf0b4c..0835a06 100644
          this.cancelRestore();
          this.item = undefined;
          this.confirmed = false;
-@@ -224,20 +355,35 @@ export class NativePlayer {
+@@ -224,20 +365,35 @@ export class NativePlayer {
          this.video.load();
      }
      resume() {
@@ -1197,7 +1226,7 @@ index abf0b4c..0835a06 100644
      }
      seekTo(seconds: number) {
          if (
-@@ -246,6 +392,11 @@ export class NativePlayer {
+@@ -246,6 +402,11 @@ export class NativePlayer {
              !Number.isFinite(seconds)
          )
              return;
@@ -2420,6 +2449,58 @@ index 0000000..7f658e1
 +
 +    return tracks;
 +}
+diff --git a/libs/tv/feature/src/user-data.ts b/libs/tv/feature/src/user-data.ts
+index 75a7cf9..baf20c2 100644
+--- a/libs/tv/feature/src/user-data.ts
++++ b/libs/tv/feature/src/user-data.ts
+@@ -68,7 +68,10 @@ export function useUserData(
+     }
+     useEffect(() => {
+         void retryStorage();
+-        const removeScreensaver = installTvScreensaver(video.current!);
++        const removeScreensaver = installTvScreensaver(
++            video.current!,
++            () => !!player.current?.isPlayingNow
++        );
+         player.current = new NativePlayer(
+             video.current!,
+             (p) =>
+diff --git a/libs/tv/ui/src/platform.ts b/libs/tv/ui/src/platform.ts
+index dafcc86..29f79b6 100644
+--- a/libs/tv/ui/src/platform.ts
++++ b/libs/tv/ui/src/platform.ts
+@@ -62,7 +62,10 @@ export function platformBack() {
+ }
+ 
+ /** The platform SDK is loaded only by the staged Samsung package. */
+-export function installTvScreensaver(video: HTMLVideoElement) {
++export function installTvScreensaver(
++    video: HTMLVideoElement,
++    isPlaying?: () => boolean
++) {
+     const common = tvWindow().webapis?.appcommon;
+     if (!common?.setScreenSaver) return () => undefined;
+     const document = video.ownerDocument;
+@@ -80,10 +83,17 @@ export function installTvScreensaver(video: HTMLVideoElement) {
+             warn();
+         }
+     };
++    // Native-engine playback leaves the <video> element idle, so the caller can
++    // report whether something is actually playing right now.
+     const sync = () =>
+-        set(document.hidden || video.paused || video.ended || !!video.error);
++        set(
++            document.hidden ||
++                (isPlaying
++                    ? !isPlaying()
++                    : video.paused || video.ended || !!video.error)
++        );
+     const release = () => set(true);
+-    const events = ['playing', 'pause', 'ended', 'error', 'emptied'];
++    const events = ['playing', 'pause', 'ended', 'error', 'emptied', 'timeupdate'];
+     for (const name of events) video.addEventListener(name, sync);
+     document.addEventListener('visibilitychange', sync);
+     window.addEventListener('pagehide', release);
 diff --git a/libs/tv/util/src/index.ts b/libs/tv/util/src/index.ts
 index c0a072a..6bb3f78 100644
 --- a/libs/tv/util/src/index.ts

@@ -70,3 +70,15 @@ Ordered the way it happened, because later items exist because of earlier ones.
 - `scripts/restore-previous-app.cmd` — reinstalls the wgt you saved before patching.
 - `patch/iptvnator-avplay-subtitles.patch` — the whole change set as a git patch.
 - `patch/files/*` — the new modules as standalone files (readable reference).
+
+## 7. Live TV on the native engine
+
+| # | change | files | why |
+|---|---|---|---|
+| 7.1 | Live channels also play through AVPlay (the HTML5 element is only a fallback when the engine is missing) | `player.ts` | one playback pipeline for every source; the native engine handles more codecs/containers than Tizen's `<video>` |
+| 7.2 | live never resumes and never records progress | `player.ts` | a channel has no meaningful position; keeping it out of `history`/`positions` stops channels from showing up as "continue watching" |
+| 7.3 | the live overlay stays visible while the native plane plays | `apps/tv/src/theme.css` | AVPlay draws below the page, and the overlay is a sibling of the player container |
+| 7.4 | the engine emits `playing` / `ended` / `emptied` / `timeupdate` on the element | `avplay-engine.ts` | the screensaver, the live confirm timer and other listeners were element-based |
+| 7.5 | screensaver asks the player instead of the element | `platform.ts`, `user-data.ts` | with the native engine the element is idle, so `video.paused` is always true and the TV would have dimmed during playback |
+| 7.6 | `NativePlayer.isPlayingNow` | `player.ts` | single source of truth for "is something playing" across both engines |
+

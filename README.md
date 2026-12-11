@@ -2,7 +2,7 @@
 
 A patch set and deployment guide for the **IPTVnator TV** (Samsung Tizen) app that adds:
 
-- **Native playback engine (AVPlay) for movies and series** — the TV demuxes the file itself, so embedded subtitle streams, audio tracks and MKV containers work the way they do in Smart STB.
+- **Native playback engine (AVPlay) for live channels, movies and series** — the TV demuxes the stream itself, so embedded subtitle streams, audio tracks and MKV containers work the way they do in Smart STB.
 - **A working subtitle system** on a platform that draws nothing by itself: track list, language memory, text scaling, and an app-drawn overlay fallback.
 - **A subtitle converter backend** (ffprobe/ffmpeg → WebVTT) for streams whose text tracks the TV cannot render.
 - Plus the fixes needed to make that engine usable: progress/history, resume positions, live category ordering, and the handshake between the app and the companion backend.
@@ -385,7 +385,7 @@ App-side configuration:
 
 | feature | where | state |
 |---|---|---|
-| Live TV | HTML5 `<video>` | unchanged |
+| Live TV | **AVPlay** (native), HTML5 only as fallback | same engine as movies, live overlay stays on top of the native plane |
 | Movies / series | **AVPlay** (native) | plays MKV/TS, including files the HTML5 pipeline refused |
 | Subtitle track list | TV `getTotalTrackInfo()` | labels like `Swedish`, `English`, `Forced (German)` |
 | Subtitle rendering | AVPlay `setSilentSubtitle(false)` + `setSelectTrack` | drawn by the TV |
