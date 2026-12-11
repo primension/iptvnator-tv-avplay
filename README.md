@@ -28,6 +28,7 @@ docs/
   backend.md                  running the companion backend (Windows service style)
   avplay-notes.md             the Samsung AVPlay knowledge this patch relies on
   troubleshooting.md          symptoms → causes we actually hit
+  v26-port.md                 same features ported to upstream 0.26.0 as a second app (“IPTVnator v26”)
 patch/
   iptvnator-avplay-subtitles.patch   git patch against 4gray/iptvnator (master, Dec 2026)
   files/                      the same changes as standalone files (reference)
