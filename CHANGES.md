@@ -76,10 +76,11 @@ Ordered the way it happened, because later items exist because of earlier ones.
 ## 6. Session/artefacts
 
 - `scripts/restore-previous-app.cmd` — reinstalls the wgt you saved before patching.
-- `patch/iptvnator-avplay-subtitles.patch` — the whole change set as a git patch.
+- `patch/iptvnator-v26-port.patch` — the shipped change set (upstream 0.26.0).
+  The earlier 0.1.25 variant lives in `patch/legacy/`.
 - `patch/files/*` — the new modules as standalone files (readable reference).
 
-## 7. Live TV on the native engine
+## 7. Live TV on the native engine — archived variant (not shipped)
 
 | # | change | files | why |
 |---|---|---|---|

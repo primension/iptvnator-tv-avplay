@@ -294,7 +294,7 @@ cd C:\iptvnator
 corepack enable
 pnpm install --frozen-lockfile --ignore-scripts   # native electron deps are not needed
 # apply this bundle's patch (see scripts/apply-patch.ps1)
-git apply .\patch\iptvnator-avplay-subtitles.patch
+git apply .\patch\iptvnator-v26-port.patch
 pnpm nx build web-backend
 ```
 

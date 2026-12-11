@@ -10,10 +10,10 @@ param(
 $ErrorActionPreference = 'Stop'
 
 if (-not (Test-Path (Join-Path $Repo '.git'))) {
-    throw "$Repo is not a git clone. Clone https://github.com/4gray/iptvnator first."
+    throw "$Repo is not a git clone. Clone https://github.com/4gray/iptvnator at tag v0.26.0 first."
 }
 
-$patch = Join-Path $Bundle 'patch\iptvnator-avplay-subtitles.patch'
+$patch = Join-Path $Bundle 'patch\iptvnator-v26-port.patch'
 if (-not (Test-Path $patch)) { throw "Patch not found: $patch" }
 
 Push-Location $Repo
@@ -36,6 +36,7 @@ try {
     Write-Host "`nPatched. Next:" -ForegroundColor Green
     Write-Host "  pnpm nx build web-backend           # companion backend"
     Write-Host "  `$env:TIZEN_SIGNING_PROFILE='PublicDev'; pnpm nx run tv:package-tizen"
+    Write-Host "  → dist/tv-tizen-package/IPTVnator6.TV_<version>.wgt  (app id IPTVnator6.TV)"
 }
 finally {
     Pop-Location

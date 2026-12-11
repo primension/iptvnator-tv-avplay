@@ -37,7 +37,7 @@ git clone https://github.com/4gray/iptvnator.git C:\iptvnator
 cd C:\iptvnator
 corepack enable
 pnpm install --frozen-lockfile --ignore-scripts
-git apply <this-bundle>\patch\iptvnator-avplay-subtitles.patch
+git apply <this-bundle>\patch\iptvnator-v26-port.patch
 pnpm nx build web-backend
 ```
 
