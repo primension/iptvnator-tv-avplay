@@ -81,4 +81,5 @@ Ordered the way it happened, because later items exist because of earlier ones.
 | 7.4 | the engine emits `playing` / `ended` / `emptied` / `timeupdate` on the element | `avplay-engine.ts` | the screensaver, the live confirm timer and other listeners were element-based |
 | 7.5 | screensaver asks the player instead of the element | `platform.ts`, `user-data.ts` | with the native engine the element is idle, so `video.paused` is always true and the TV would have dimmed during playback |
 | 7.6 | `NativePlayer.isPlayingNow` | `player.ts` | single source of truth for "is something playing" across both engines |
+| 7.7 | the channel-browser **preview** stays on the HTML5 element, fullscreen uses AVPlay, and the item is migrated between them | `player.ts` (`reparent`), `use-tv.ts`, view | a small window over the browse UI cannot show a plane that draws *below* the page - migrating keeps both surfaces working |
 

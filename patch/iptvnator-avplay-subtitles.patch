@@ -986,7 +986,7 @@ index 0000000..6db2b3c
 +    }
 +}
 diff --git a/libs/tv/data-access/src/player.ts b/libs/tv/data-access/src/player.ts
-index abf0b4c..b55ac34 100644
+index abf0b4c..c3f55b8 100644
 --- a/libs/tv/data-access/src/player.ts
 +++ b/libs/tv/data-access/src/player.ts
 @@ -1,5 +1,6 @@
@@ -1022,30 +1022,31 @@ index abf0b4c..b55ac34 100644
      private handlers: Record<string, () => void>;
      constructor(
          readonly video: HTMLVideoElement,
-@@ -146,6 +166,58 @@ export class NativePlayer {
+@@ -131,7 +151,13 @@ export class NativePlayer {
+         this.persist();
+         if (document.hidden) this.video.pause();
+     };
+-    async play(item: Media, playback: Playback, resume: number, revision = 0) {
++    async play(
++        item: Media,
++        playback: Playback,
++        resume: number,
++        revision = 0,
++        presentation: 'fullscreen' | 'preview' = 'fullscreen'
++    ) {
+         this.stop();
+         const generation = ++this.generation;
+         this.item = item;
+@@ -146,6 +172,44 @@ export class NativePlayer {
          if (item.kind !== 'live' && Number.isFinite(resume) && resume > 0)
              this.startRestore(resume);
          this.confirmed = false;
 +        // Movies and series go through the TV's native player: it demuxes the
 +        // container itself, so embedded subtitle tracks work (AVPlay).
-+        if (avplayAvailable()) {
-+            this.engine.setHandlers({
-+                onTime: () => this.changed(),
-+                onPlaying: () => {
-+                    this.confirmed = true;
-+                    this.onPlaying(item);
-+                    this.persist();
-+                    this.changed();
-+                },
-+                onEnded: () => {
-+                    this.completed = true;
-+                    this.cancelRestore();
-+                    this.persist();
-+                    this.changed();
-+                },
-+                onError: (message: string) =>
-+                    this.failure('Playback failed: ' + message),
-+            });
++        // Live preview inside the channel browser keeps the element: the native
++        // plane sits below the page and would be covered by the overlay.
++        if (avplayAvailable() && (item.kind !== 'live' || presentation === 'fullscreen')) {
++            this.attachEngine(item);
 +            try {
 +                // Live channels never resume: they start at the live edge.
 +                await this.engine.open(
@@ -1081,7 +1082,7 @@ index abf0b4c..b55ac34 100644
          this.setSource(playback.url);
          this.video.load();
          try {
-@@ -184,16 +256,68 @@ export class NativePlayer {
+@@ -184,16 +248,161 @@ export class NativePlayer {
          });
          this.video.appendChild(source);
      }
@@ -1094,6 +1095,99 @@ index abf0b4c..b55ac34 100644
 +        if (now - this.lastEngineSave < 5000) return;
 +        this.lastEngineSave = now;
 +        this.saveEngineProgress();
++    }
++
++    /** Wires the native engine to this player's bookkeeping. */
++    private attachEngine(item: Media) {
++        this.engine.setHandlers({
++            onTime: () => this.changed(),
++            onPlaying: () => {
++                this.confirmed = true;
++                this.onPlaying(item);
++                this.persist();
++                this.changed();
++            },
++            onEnded: () => {
++                this.completed = true;
++                this.cancelRestore();
++                this.persist();
++                this.changed();
++            },
++            onError: (message: string) =>
++                this.failure('Playback failed: ' + message),
++        });
++    }
++
++    /**
++     * Moves the running item between the two engines when the layout changes.
++     *
++     * AVPlay draws on a plane below the page, so a *small* window over the
++     * channel browser cannot show it - there the element is used. Fullscreen
++     * goes back to the native engine, which is the whole point of this patch.
++     */
++    async reparent(fullscreen: boolean) {
++        const item = this.item;
++        const url = this.lastPlayback?.url;
++        if (!item || !url) return;
++        const wantEngine =
++            avplayAvailable() && (fullscreen || item.kind !== 'live');
++        const usingEngine = this.engine.active;
++        if (wantEngine === usingEngine) {
++            this.syncDisplay(this.video);
++            return;
++        }
++
++        const at = usingEngine
++            ? this.engine.clock.time
++            : Number.isFinite(this.video.currentTime)
++              ? this.video.currentTime
++              : 0;
++        const resumeAt = item.kind === 'live' ? 0 : at;
++
++        if (usingEngine) {
++            // fullscreen -> preview: back to the element
++            tvLog().info('player', 'engine -> element (preview)');
++            this.engine.close();
++            this.setSource(url);
++            this.video.load();
++            try {
++                this.video.currentTime = resumeAt;
++            } catch {
++                /* live has no position */
++            }
++            this.video
++                .play()
++                .catch(() => this.failure('Preview could not start.'));
++            this.changed();
++            return;
++        }
++
++        // preview -> fullscreen: native engine
++        tvLog().info('player', 'element -> engine (fullscreen)');
++        try {
++            this.video.pause();
++            this.video.removeAttribute('src');
++            this.video
++                .querySelectorAll('source')
++                .forEach((source) => source.remove());
++            this.video.load();
++            this.attachEngine(item);
++            await this.engine.open(url, this.video, resumeAt);
++            this.confirmed = true;
++            this.changed();
++        } catch (error) {
++            const reason = String(
++                (error as { message?: string })?.message ?? error
++            ).slice(0, 120);
++            tvLog().warn('player', 'engine switch failed: ' + reason);
++            // stay on the element rather than leaving the user with nothing
++            this.setSource(url);
++            this.video.load();
++            this.video
++                .play()
++                .catch(() => this.failure('Playback could not continue.'));
++            this.changed();
++        }
 +    }
 +
 +    /**
@@ -1156,7 +1250,7 @@ index abf0b4c..b55ac34 100644
          const progress: Progress = {
              item,
              seconds,
-@@ -202,6 +326,15 @@ export class NativePlayer {
+@@ -202,6 +411,15 @@ export class NativePlayer {
              revision: this.revision,
              ...(this.completed ? { watched: true } : {}),
          };
@@ -1172,7 +1266,7 @@ index abf0b4c..b55ac34 100644
          this.save(progress).catch(() =>
              this.saveFailure(
                  'Viewing progress could not be saved. Free TV storage and retry.',
-@@ -211,7 +344,15 @@ export class NativePlayer {
+@@ -211,7 +429,15 @@ export class NativePlayer {
          );
      }
      stop() {
@@ -1189,7 +1283,7 @@ index abf0b4c..b55ac34 100644
          this.cancelRestore();
          this.item = undefined;
          this.confirmed = false;
-@@ -224,20 +365,35 @@ export class NativePlayer {
+@@ -224,20 +450,35 @@ export class NativePlayer {
          this.video.load();
      }
      resume() {
@@ -1226,7 +1320,7 @@ index abf0b4c..b55ac34 100644
      }
      seekTo(seconds: number) {
          if (
-@@ -246,6 +402,11 @@ export class NativePlayer {
+@@ -246,6 +487,11 @@ export class NativePlayer {
              !Number.isFinite(seconds)
          )
              return;
@@ -1257,7 +1351,7 @@ index efdee1c..f5dad8f 100644
      const openSources = () => {
          homeActions.leave();
 diff --git a/libs/tv/feature/src/native-player-view.tsx b/libs/tv/feature/src/native-player-view.tsx
-index 272bdb4..98d351d 100644
+index 272bdb4..d54ae95 100644
 --- a/libs/tv/feature/src/native-player-view.tsx
 +++ b/libs/tv/feature/src/native-player-view.tsx
 @@ -1,4 +1,4 @@
@@ -1288,7 +1382,7 @@ index 272bdb4..98d351d 100644
  import {
      isProgressSaveNoticeFocused,
      ProgressSaveNotice,
-@@ -35,7 +50,216 @@ export function NativePlayerView({
+@@ -35,7 +50,218 @@ export function NativePlayerView({
      previousChannel: { play: () => void; pending: boolean };
  }) {
      const current = tv.playing;
@@ -1321,7 +1415,9 @@ index 272bdb4..98d351d 100644
 +    const paused: boolean = clock ? clock.paused : !!element?.paused;
 +    const ended: boolean = clock ? clock.ended : !!element?.ended;
 +    useEffect(() => {
-+        tv.player.current?.syncDisplay(video.current);
++        // Fullscreen and the channel-browser preview use different surfaces:
++        // the engine moves the item between them instead of losing the picture.
++        void tv.player.current?.reparent(tv.fullscreen);
 +    }, [tv.fullscreen, !!avplay]);
 +    useEffect(() => {
 +        // The native plane sits under the page, and <html> carries the theme
@@ -1505,7 +1601,7 @@ index 272bdb4..98d351d 100644
      const hasProgressWarning = !!tv.progressSaveNotice.message;
      const upNext = useUpNext(
          tv,
-@@ -47,7 +271,7 @@ export function NativePlayerView({
+@@ -47,7 +273,7 @@ export function NativePlayerView({
      );
      useLayoutEffect(() => {
          if (
@@ -1514,7 +1610,7 @@ index 272bdb4..98d351d 100644
              !vod.next ||
              !tv.fullscreen ||
              isProgressSaveNoticeFocused()
-@@ -63,7 +287,7 @@ export function NativePlayerView({
+@@ -63,7 +289,7 @@ export function NativePlayerView({
          return () => {
              owns = false;
          };
@@ -1523,7 +1619,7 @@ index 272bdb4..98d351d 100644
      const sourceName =
          tv.data.sources.find((source) => source.id === current?.sourceId)
              ?.name ?? 'Source unavailable';
-@@ -73,7 +297,7 @@ export function NativePlayerView({
+@@ -73,7 +299,7 @@ export function NativePlayerView({
              : 'LIVE';
      // Same action as the Play/Pause button: an ended title starts over.
      const togglePlayback = () =>
@@ -1532,7 +1628,7 @@ index 272bdb4..98d351d 100644
              ? tv.startOver(current)
              : tv.player.current?.toggle();
      // The visible controls layer sits over the video and receives bare picture clicks.
-@@ -90,11 +314,69 @@ export function NativePlayerView({
+@@ -90,11 +316,69 @@ export function NativePlayerView({
      };
      return (
          <div
@@ -1603,7 +1699,7 @@ index 272bdb4..98d351d 100644
              {tv.fullscreen && upNext.card ? (
                  <UpNextCard
                      buttonRef={upNext.buttonRef}
-@@ -164,7 +446,7 @@ export function NativePlayerView({
+@@ -164,7 +448,7 @@ export function NativePlayerView({
                          {current?.kind === 'episode' ? (
                              <p>{current.title}</p>
                          ) : null}
@@ -1612,7 +1708,7 @@ index 272bdb4..98d351d 100644
                              <p role="status">
                                  Episode finished.{' '}
                                  {vod.next
-@@ -186,7 +468,7 @@ export function NativePlayerView({
+@@ -186,7 +470,7 @@ export function NativePlayerView({
                          <div class="actions">
                              {vod.next ? (
                                  <button
@@ -1621,7 +1717,7 @@ index 272bdb4..98d351d 100644
                                      data-focus="player-next"
                                      disabled={vod.activating}
                                      onClick={() => void vod.playNext()}
-@@ -197,12 +479,11 @@ export function NativePlayerView({
+@@ -197,12 +481,11 @@ export function NativePlayerView({
                              <button
                                  data-focus="player-toggle"
                                  class="primary"
@@ -1636,7 +1732,7 @@ index 272bdb4..98d351d 100644
                                        ? 'Play ▶'
                                        : 'Pause Ⅱ'}
                              </button>
-@@ -236,9 +517,63 @@ export function NativePlayerView({
+@@ -236,9 +519,63 @@ export function NativePlayerView({
                                          +10 sec
                                      </button>
                                      <span>
@@ -1702,7 +1798,7 @@ index 272bdb4..98d351d 100644
                                  </>
                              ) : null}
                              {current?.kind === 'live' ? (
-@@ -269,11 +604,9 @@ export function NativePlayerView({
+@@ -269,11 +606,9 @@ export function NativePlayerView({
                                      type="range"
                                      min="0"
                                      max={
@@ -2449,6 +2545,31 @@ index 0000000..7f658e1
 +
 +    return tracks;
 +}
+diff --git a/libs/tv/feature/src/use-tv.ts b/libs/tv/feature/src/use-tv.ts
+index 938e72b..6b74679 100644
+--- a/libs/tv/feature/src/use-tv.ts
++++ b/libs/tv/feature/src/use-tv.ts
+@@ -214,7 +214,19 @@ export function useTv(video: { current: HTMLVideoElement | null }) {
+             const position = resumeSeconds(
+                 repo.current!.data.positions[item.id]
+             );
+-            await player.current!.play(item, resolved, position, revision);
++            // live in the channel browser starts as a preview, everything else
++            // (and every saved-view play) goes fullscreen
++            const presentation =
++                item.kind === 'live' && !isSavedView(route.view)
++                    ? 'preview'
++                    : 'fullscreen';
++            await player.current!.play(
++                item,
++                resolved,
++                position,
++                revision,
++                presentation
++            );
+             return lane.owns(job);
+         } catch {
+             if (lane.owns(job)) {
 diff --git a/libs/tv/feature/src/user-data.ts b/libs/tv/feature/src/user-data.ts
 index 75a7cf9..baf20c2 100644
 --- a/libs/tv/feature/src/user-data.ts

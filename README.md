@@ -385,7 +385,8 @@ App-side configuration:
 
 | feature | where | state |
 |---|---|---|
-| Live TV | **AVPlay** (native), HTML5 only as fallback | same engine as movies, live overlay stays on top of the native plane |
+| Live TV (fullscreen) | **AVPlay** (native) | same engine as movies; channel list and guide stay on top of the native plane |
+| Live TV (channel-browser preview) | HTML5 `<video>`, migrated to AVPlay when you go fullscreen | the native plane is drawn below the page, so a small window over the browser needs the element |
 | Movies / series | **AVPlay** (native) | plays MKV/TS, including files the HTML5 pipeline refused |
 | Subtitle track list | TV `getTotalTrackInfo()` | labels like `Swedish`, `English`, `Forced (German)` |
 | Subtitle rendering | AVPlay `setSilentSubtitle(false)` + `setSelectTrack` | drawn by the TV |
